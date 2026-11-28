@@ -1,0 +1,1090 @@
+/* ==========================================================================
+   m-hud — HUD styles
+
+   Design system
+   -------------
+   * Designed at 1920x1080. Every size is "design px * --s", where --s is
+     viewport height / 1080 (clamped 0.6 .. 2), so the HUD keeps the same
+     proportions and readable sizes from 1280x720 up to 3840x2160 and on
+     non-16:9 screens.
+   * --map-* come from the client (setLayout, real px) and describe the native
+     minimap rectangle; the status cluster and the info line are anchored to it.
+   * Status elements carry no plate of their own: no card, border, well or
+     frame behind an icon, a value or a gauge. Each piece floats on the game
+     frame on its own, held together by ink shadows, accent blooms and the
+     gradients inside the indicators themselves. The only surfaces left are the
+     two transient overlays (hover tooltips, notification toasts), and never
+     backdrop-filter (it would force a full-screen recomposition every frame
+     over the live game frame).
+   * Only opacity / transform / colour are animated; nothing that triggers
+     layout or paint of a large area. The shadow stack is static, so it is
+     painted once and reused from the paint cache.
+   ========================================================================== */
+
+@font-face {
+    font-family: 'Inter';
+    src: url('../fonts/inter-var.woff2') format('woff2');
+    font-weight: 400 700;
+    font-style: normal;
+    font-display: swap;
+}
+
+@font-face {
+    font-family: 'Lahzeh';
+    src: url('../fonts/lahzeh-500.woff2') format('woff2');
+    font-weight: 400 600;
+    font-style: normal;
+    font-display: swap;
+}
+
+@font-face {
+    font-family: 'Lahzeh';
+    src: url('../fonts/lahzeh-700.woff2') format('woff2');
+    font-weight: 700 900;
+    font-style: normal;
+    font-display: swap;
+}
+
+:root {
+    /* Runtime scale (height based, set by hud.js) */
+    --s: 1;
+
+    /* One stack: Inter covers Latin/digits, Lahzeh covers Persian glyphs, so
+       mixed strings (Persian hint + number) stay in style. */
+    --font: 'Inter', 'Lahzeh', system-ui, 'Segoe UI', Tahoma, sans-serif;
+
+    /* ---- Ink ------------------------------------------------------------ */
+    --ink: #f5f8fc;
+    --ink-2: rgba(245, 248, 252, 0.72);
+    --ink-3: rgba(245, 248, 252, 0.46);
+    /* Keeps small values legible over bright daytime scenes. */
+    --ink-shadow: 0 calc(1px * var(--s)) calc(2px * var(--s)) rgba(0, 0, 0, 0.55),
+                 0 calc(2px * var(--s)) calc(10px * var(--s)) rgba(0, 0, 0, 0.3);
+
+    /* ---- Surfaces (smoked glass, never opaque) --------------------------- */
+    --sheen: linear-gradient(180deg,
+            rgba(255, 255, 255, 0.20) 0%,
+            rgba(255, 255, 255, 0.05) 34%,
+            rgba(255, 255, 255, 0) 58%);
+    --glass: linear-gradient(157deg,
+            rgba(74, 90, 114, 0.44) 0%,
+            rgba(28, 36, 49, 0.30) 47%,
+            rgba(14, 19, 27, 0.38) 100%);
+    --glass-soft: linear-gradient(157deg,
+            rgba(74, 90, 114, 0.34) 0%,
+            rgba(20, 26, 36, 0.30) 100%);
+    --card-bg: var(--sheen), var(--glass);
+    --rim: rgba(255, 255, 255, 0.24);
+    --rim-soft: rgba(255, 255, 255, 0.11);
+
+    /* ---- Depth ---------------------------------------------------------- */
+    --inset-top: inset 0 1px 0 rgba(255, 255, 255, 0.28);
+    --inset-bot: inset 0 -1px 0 rgba(0, 0, 0, 0.38);
+    --ao: inset 0 calc(6px * var(--s)) calc(14px * var(--s)) rgba(0, 0, 0, 0.22);
+    --lift-1: 0 1px 2px rgba(0, 0, 0, 0.34);
+    --lift-2: 0 calc(6px * var(--s)) calc(14px * var(--s)) calc(-4px * var(--s)) rgba(0, 0, 0, 0.50);
+    --lift-3: 0 calc(18px * var(--s)) calc(36px * var(--s)) calc(-14px * var(--s)) rgba(0, 0, 0, 0.64);
+    --depth: var(--inset-top), var(--inset-bot), var(--ao), var(--lift-1), var(--lift-2), var(--lift-3);
+
+    /* ---- Palette -------------------------------------------------------- */
+    --accent: #7cc6ff;          /* azure — neutral accent, speed, cruise */
+    --mint: #5ce3ad;            /* life / voice */
+    --violet: #b3a4ff;          /* armour */
+    --gold: #f3cf88;            /* time, notices */
+    --amber: #f6b268;
+    --danger: #ff6f7d;
+
+    /* ---- Shape ---------------------------------------------------------- */
+    --r-xs: calc(6px * var(--s));
+    --r-sm: calc(8px * var(--s));
+    --r-md: calc(10px * var(--s));
+    --edge: calc(12px * var(--s));
+    --bar-h: calc(32px * var(--s));
+
+    /* Health/armour dock under the minimap. --dock-h mirrors the real dock
+       height (one row, no plate padding or borders) so the on-screen guard
+       stays exact. */
+    --dock-row: calc(22px * var(--s));
+    --dock-h: var(--dock-row);
+
+    /* Segment masks (module gaps, static so a scaling fill never distorts
+       them: the mask lives on the wrapper, the fill transforms inside it). */
+    --gap-1: calc(1.5px * var(--s));
+    --gap-2: calc(2px * var(--s));
+    --gap-3: calc(3px * var(--s));
+    --segs-life: repeating-linear-gradient(90deg,
+            #000 0 calc(10% - var(--gap-3)),
+            transparent 0 10%);
+    --segs-shield: repeating-linear-gradient(90deg,
+            #000 0 calc(12.5% - var(--gap-3)),
+            transparent 0 12.5%);
+    --segs-track: repeating-linear-gradient(90deg,
+            #000 0 calc(16.6667% - var(--gap-2)),
+            transparent 0 16.6667%);
+    --segs-micro: repeating-linear-gradient(90deg,
+            #000 0 calc(12.5% - var(--gap-1)),
+            transparent 0 12.5%);
+
+    /* ---- Motion --------------------------------------------------------- */
+    --ease: cubic-bezier(0.22, 0.61, 0.36, 1);
+    --ease-soft: cubic-bezier(0.25, 0.8, 0.3, 1);
+    --base: 0.22s;
+    --slow: 0.34s;
+
+    /* Horizontal breathing room between the screen edge and the rows that are
+       anchored to the radar. The radar keeps the position the client gives it;
+       only the NUI rows are pushed in, and only as far as needed: they stay on
+       the radar's left edge when that edge is already clear of the boundary,
+       and fall back to this inset when the radar starts on or past it (zero
+       safezone puts its left edge a few pixels offscreen). Scales with the
+       HUD (--s) and is clamped for 720p through 4K and ultrawide.
+       18 px at 1080p, 16 px at 720p, 28 px at 2160p. */
+    --hud-inset: clamp(16px, calc(18px * var(--s)), 28px);
+
+    /* Minimap rectangle (real px, replaced by setLayout) */
+    --map-left: 43px;
+    --map-width: 327px;
+    --map-bottom: 29px;
+    --map-height: 205px;
+    --safe-bottom: 27px;
+
+    /* Owner-tuned offsets (/hudline, /hudnotify) */
+    --line-x: 420;
+    --line-y: 80;
+    --notify-x: 0;
+    --notify-y: 0;
+    --notify-size: 1;
+}
+
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+}
+
+html,
+body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: transparent;
+}
+
+body {
+    font-family: var(--font);
+    color: var(--ink);
+    font-variant-numeric: tabular-nums;
+    user-select: none;
+    -webkit-font-smoothing: antialiased;
+}
+
+#hud-container {
+    position: fixed;
+    inset: 0;
+    z-index: 10;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity var(--base) var(--ease);
+}
+
+#hud-container.visible {
+    opacity: 1;
+}
+
+.sprite {
+    position: absolute;
+    width: 0;
+    height: 0;
+    overflow: hidden;
+}
+
+.ico {
+    width: 1em;
+    height: 1em;
+    display: block;
+    flex: none;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+/* ==========================================================================
+   Shared primitives
+   ========================================================================== */
+
+/* Recessed track: the dark inset is a shadow, not a plate, so it reads as a
+   groove cut into the card rather than a black bar drawn on top of it. */
+.track {
+    position: relative;
+    height: calc(5px * var(--s));
+    border-radius: 999px;
+    background: linear-gradient(180deg, rgba(8, 12, 18, 0.40), rgba(8, 12, 18, 0.24));
+    box-shadow:
+        inset 0 calc(1.5px * var(--s)) calc(3px * var(--s)) rgba(0, 0, 0, 0.55),
+        inset 0 -1px 0 rgba(255, 255, 255, 0.10),
+        0 1px 0 rgba(255, 255, 255, 0.06);
+    overflow: hidden;
+    -webkit-mask-image: var(--segs-track);
+    mask-image: var(--segs-track);
+}
+
+.track i {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    transform-origin: left center;
+    transform: scaleX(0);
+}
+
+/* ==========================================================================
+   Minimap-anchored layout
+   --------------------------------------------------------------------------
+   * Survival chips (hunger, thirst, stamina, oxygen, stress, seatbelt) sit
+     directly ABOVE the radar.
+   * Health + armour sit in a slim dock directly BELOW the radar, aligned with
+     its left edge and exactly as wide as it.
+   * Both rows are positioned from the radar rectangle the client sends every
+     second (--map-left / --map-width / --map-height / --map-bottom: real
+     pixels from SetMinimapComponentPosition plus the safezone margin), so they
+     follow the minimap at every resolution, aspect ratio and safezone setting
+     instead of being pinned to fixed viewport coordinates.
+   * --hud-inset is a floor on that left edge: the rows keep the radar's own
+     left edge when it is inside the screen, and are pushed to the inset when
+     the radar itself starts on or past the screen boundary, so the first icon
+     always keeps a fixed margin from the real edge.
+   ========================================================================== */
+
+.vitals {
+    position: relative;
+    z-index: 5;
+}
+
+/* nowrap: a chip appearing must never push the block up or re-wrap the row */
+.needs {
+    position: fixed;
+    left: max(var(--map-left), var(--hud-inset));
+    bottom: calc(var(--map-bottom) + var(--map-height) + calc(10px * var(--s)));
+    width: var(--map-width);
+    max-width: calc(100vw - max(var(--map-left), var(--hud-inset)) - var(--edge));
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: calc(13px * var(--s));
+    min-height: calc(26px * var(--s));
+}
+
+/* No plate: icon, value and micro gauge float on their own. The chip only
+   supplies the hit area for the hover tooltip and the shared severity colour. */
+.need {
+    --c: var(--ink-2);
+    position: relative;
+    display: none;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: calc(6px * var(--s));
+    height: calc(26px * var(--s));
+    padding: 0;
+    pointer-events: auto;
+}
+
+.need.is-on {
+    display: flex;
+    animation: chip-in var(--base) var(--ease);
+}
+
+/* Bare duotone glyph. `color` drives the Phosphor fills (currentColor), the
+   outer bloom keeps it readable over bright scenes, and `stroke`/`fill` keep
+   the inline stroke glyphs working as the no-fetch fallback. No well, no box. */
+.need-ico {
+    width: calc(20px * var(--s));
+    height: calc(20px * var(--s));
+    padding: calc(1px * var(--s));
+    flex: none;
+    color: var(--c);
+    /* Silhouette glow: follows the glyph, never its (invisible) box */
+    filter: drop-shadow(0 0 calc(3px * var(--s)) var(--c));
+    fill: none;
+    stroke: var(--c);
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    transition: color var(--base) var(--ease), stroke var(--base) var(--ease);
+}
+
+.need-val {
+    min-width: 2.4ch;
+    text-align: right;
+    font-size: calc(11px * var(--s));
+    font-weight: 600;
+    line-height: 1;
+    letter-spacing: 0.01em;
+    color: var(--ink);
+    text-shadow: var(--ink-shadow);
+}
+
+/* Micro gauge: segmented hairline under the icon and value */
+.need-bar {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: calc(2.5px * var(--s));
+    height: calc(2.5px * var(--s));
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.16);
+    overflow: hidden;
+    -webkit-mask-image: var(--segs-micro);
+    mask-image: var(--segs-micro);
+}
+
+.need-bar i {
+    display: block;
+    height: 100%;
+    width: 100%;
+    border-radius: inherit;
+    background: var(--c);
+    box-shadow: 0 0 calc(5px * var(--s)) rgba(255, 255, 255, 0.28);
+    transform-origin: left center;
+    transform: scaleX(1);
+    transition: transform var(--slow) var(--ease-soft);
+}
+
+.need-icon {
+    padding: 0;
+}
+
+/* Severity ramp, shared by every need */
+.need.lvl-1 { --c: #f0cd7d; }
+.need.lvl-2 { --c: #f7b063; }
+.need.lvl-3 { --c: #ff8b64; }
+
+/* Critical: the colour ramp and the icon bloom carry the alarm, no red plate */
+.need.lvl-4 {
+    --c: var(--danger);
+}
+
+.need.lvl-4 .need-ico {
+    animation: soft-pulse 1.1s ease-in-out infinite;
+}
+
+.need.buckled {
+    --c: var(--mint);
+}
+
+.need.bump {
+    animation: bump 0.4s var(--ease);
+}
+
+/* ==========================================================================
+   Health / armour — two custom gauges with their own identity
+   --------------------------------------------------------------------------
+   * Health  : rounded capsule of 10 luminous modules, leading-edge glint.
+   * Armour  : narrow slanted plate (12.5% modules), angular corners.
+   * The fill is still one element driven by transform: scaleX(), so the value
+     stays exact; the module gaps come from a static mask on the wrapper.
+   ========================================================================== */
+
+/* The dock: below the minimap, left edge aligned with it, same width as the
+   radar, one compact row with no plate behind it. The first `top` is the plain
+   placement; the min() below keeps the dock on screen if the safezone is set
+   so small that there is no room under the radar. */
+.stats {
+    position: fixed;
+    left: max(var(--map-left), var(--hud-inset));
+    width: var(--map-width);
+    max-width: calc(100vw - max(var(--map-left), var(--hud-inset)) - var(--edge));
+    top: calc(100vh - var(--map-bottom) + calc(6px * var(--s)));
+    top: min(calc(100vh - var(--map-bottom) + calc(6px * var(--s))),
+             calc(100vh - var(--dock-h) - calc(2px * var(--s))));
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: calc(16px * var(--s));
+    padding: 0;
+}
+
+.stat {
+    position: relative;
+    flex: 1 1 0;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: calc(7px * var(--s));
+    height: var(--dock-row);
+    pointer-events: auto;
+    transition: opacity var(--base) var(--ease);
+}
+
+.stat.zero {
+    opacity: 0.55;
+}
+
+/* Bare duotone glyph in the indicator's own colour, plus a soft bloom. --c is
+   inherited from .stat, so the ramp (normal / low / critical) recolours it. */
+.stat-ico {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: calc(23px * var(--s));
+    height: calc(23px * var(--s));
+    flex: none;
+    font-size: calc(18px * var(--s));
+    color: var(--c);
+    filter: drop-shadow(0 0 calc(4px * var(--s)) var(--c));
+}
+
+.stat-ico .ico {
+    stroke-width: 2;
+}
+
+.stat {
+    --c: var(--mint);
+    --cA: #8df5cb;
+    --cB: #2fbf8b;
+}
+
+/* The recessed tube */
+.stat-bar {
+    position: relative;
+    flex: 1 1 auto;
+    min-width: calc(48px * var(--s));
+    height: calc(13px * var(--s));
+    border-radius: 999px;
+    background: linear-gradient(180deg, rgba(8, 12, 18, 0.44), rgba(8, 12, 18, 0.24));
+    box-shadow:
+        inset 0 calc(2px * var(--s)) calc(5px * var(--s)) rgba(0, 0, 0, 0.55),
+        inset 0 -1px 0 rgba(255, 255, 255, 0.11),
+        0 1px 0 rgba(255, 255, 255, 0.07);
+    overflow: hidden;
+    transition: box-shadow var(--base) var(--ease);
+}
+
+/* Edge reflection: a hairline of light along the top of the tube */
+.stat-bar::before {
+    content: '';
+    position: absolute;
+    left: 8%;
+    right: 8%;
+    top: 1px;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.4), transparent);
+    z-index: 2;
+    pointer-events: none;
+}
+
+/* Masked module layer: the mask is static, the fill inside transforms */
+.seg {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: rgba(255, 255, 255, 0.055);
+    overflow: hidden;
+}
+
+.stat-fill {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background:
+        linear-gradient(180deg,
+            rgba(255, 255, 255, 0.52) 0%,
+            rgba(255, 255, 255, 0.12) 38%,
+            rgba(0, 0, 0, 0.16) 100%),
+        linear-gradient(90deg, var(--cA), var(--cB));
+    box-shadow:
+        0 0 calc(10px * var(--s)) calc(-1px * var(--s)) var(--c),
+        inset 0 -1px 0 rgba(0, 0, 0, 0.22);
+    transform-origin: left center;
+    transform: scaleX(1);
+    transition: transform var(--slow) var(--ease-soft), background var(--slow) var(--ease-soft);
+}
+
+/* Leading-edge glint, positioned from --x (written by hud.js) */
+.stat-core {
+    position: absolute;
+    z-index: 3;
+    top: calc(1px * var(--s));
+    bottom: calc(1px * var(--s));
+    left: calc(var(--x, 1) * 100%);
+    width: calc(2px * var(--s));
+    transform: translateX(-50%);
+    border-radius: 999px;
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0), #ffffff, rgba(255, 255, 255, 0));
+    box-shadow: 0 0 calc(7px * var(--s)) rgba(255, 255, 255, 0.65);
+    opacity: 0.85;
+    pointer-events: none;
+    transition: left var(--slow) var(--ease-soft);
+}
+
+.stat.zero .stat-core {
+    opacity: 0;
+}
+
+.stat-val {
+    min-width: 3ch;
+    text-align: right;
+    font-size: calc(12px * var(--s));
+    font-weight: 600;
+    line-height: 1;
+    letter-spacing: 0.01em;
+    color: var(--ink);
+    text-shadow: var(--ink-shadow);
+}
+
+#moodle-health {
+    --c: #4fdc9f;
+    --cA: #8df5cb;
+    --cB: #2fbf8b;
+}
+
+#moodle-health .seg {
+    -webkit-mask-image: var(--segs-life);
+    mask-image: var(--segs-life);
+}
+
+#moodle-health.low {
+    --c: var(--amber);
+    --cA: #f9d08c;
+    --cB: #e79b3e;
+}
+
+#moodle-health.critical {
+    --c: var(--danger);
+    --cA: #ffa08f;
+    --cB: #ef4b5a;
+}
+
+#moodle-health.critical .stat-ico {
+    animation: soft-pulse 1s ease-in-out infinite;
+}
+
+#moodle-armor {
+    --c: #a394ff;
+    --cA: #cfc6ff;
+    --cB: #7562e0;
+}
+
+/* Angular identity: a narrower, slanted plate with tighter corners */
+#moodle-armor .stat-bar {
+    border-radius: calc(4px * var(--s));
+    transform: skewX(-12deg);
+    height: calc(11px * var(--s));
+}
+
+#moodle-armor .stat-bar::before {
+    left: 4%;
+    right: 4%;
+}
+
+#moodle-armor .seg {
+    border-radius: inherit;
+    -webkit-mask-image: var(--segs-shield);
+    mask-image: var(--segs-shield);
+}
+
+#moodle-armor .stat-fill {
+    border-radius: inherit;
+}
+
+.stat.breaking {
+    animation: armor-break 0.55s var(--ease) forwards;
+}
+
+/* ==========================================================================
+   Tooltips (cursor position is streamed by the client while F1 is open)
+   ========================================================================== */
+
+.tip {
+    position: absolute;
+    left: calc(100% + calc(10px * var(--s)));
+    top: 50%;
+    transform: translateY(-50%) translateX(calc(-4px * var(--s)));
+    min-width: calc(160px * var(--s));
+    padding: calc(7px * var(--s)) calc(10px * var(--s));
+    background:
+        var(--sheen),
+        linear-gradient(157deg, rgba(60, 74, 96, 0.62), rgba(14, 19, 27, 0.72));
+    border: 1px solid var(--rim);
+    border-radius: var(--r-sm);
+    box-shadow: var(--depth);
+    display: none;
+    z-index: 30;
+    pointer-events: none;
+    white-space: nowrap;
+    text-align: right;
+}
+
+.hoverable.hover .tip {
+    display: block;
+}
+
+/* Chips sit above the stats card: their tooltip opens upward instead. */
+.needs .tip {
+    left: 0;
+    top: auto;
+    bottom: calc(100% + calc(8px * var(--s)));
+    transform: none;
+}
+
+.tip b {
+    display: block;
+    font-size: calc(13px * var(--s));
+    font-weight: 700;
+    line-height: 1.4;
+    color: var(--ink);
+    text-shadow: var(--ink-shadow);
+}
+
+.tip span {
+    display: block;
+    margin-top: calc(2px * var(--s));
+    font-size: calc(11px * var(--s));
+    font-weight: 400;
+    line-height: 1.45;
+    color: var(--ink-2);
+}
+
+/* ==========================================================================
+   Street label line (time, unix, ref, world, ID)
+   ========================================================================== */
+
+.sun-info {
+    position: fixed;
+    left: calc(var(--map-left) + var(--line-x, 0) * 100vw / 1920);
+    top: calc(100vh - var(--map-bottom) + calc(5px * var(--s)) - var(--line-y, 0) * 100vh / 1080);
+    display: flex;
+    align-items: center;
+    gap: calc(8px * var(--s));
+    padding: 0;
+    font-size: calc(12px * var(--s));
+    line-height: 1.25;
+    letter-spacing: 0.01em;
+    white-space: nowrap;
+    text-shadow: var(--ink-shadow);
+    z-index: 4;
+}
+
+.si-v {
+    color: var(--ink);
+    font-weight: 500;
+    text-shadow: var(--ink-shadow);
+}
+
+.si-k {
+    font-size: calc(9.5px * var(--s));
+    font-weight: 600;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--ink-3);
+}
+
+.si-sep {
+    width: 1px;
+    height: calc(9px * var(--s));
+    background: linear-gradient(180deg, transparent, var(--rim), transparent);
+}
+
+.si-accent {
+    color: var(--gold);
+    font-weight: 600;
+}
+
+.si-id {
+    color: var(--mint);
+    font-weight: 600;
+}
+
+.si-star {
+    color: var(--ink-3);
+    margin-left: calc(-2px * var(--s));
+}
+
+/* ==========================================================================
+   Voice indicator, bottom right
+   ========================================================================== */
+
+.voice {
+    position: fixed;
+    right: calc(var(--edge) + var(--safe-bottom));
+    bottom: calc(var(--safe-bottom) + var(--edge));
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: calc(9px * var(--s));
+    height: var(--bar-h);
+    min-width: calc(88px * var(--s));
+    padding: 0;
+}
+
+.voice > .ico {
+    width: calc(26px * var(--s));
+    height: calc(26px * var(--s));
+    padding: calc(1px * var(--s));
+    font-size: calc(21px * var(--s));
+    color: var(--ink-2);
+    transition: color var(--base) var(--ease), filter var(--base) var(--ease);
+}
+
+.voice.talking > .ico {
+    color: var(--mint);
+    filter: drop-shadow(0 0 calc(5px * var(--s)) rgba(92, 227, 173, 0.85));
+}
+
+/* Fixed height + scaleY: the range change never touches layout */
+.waves {
+    display: flex;
+    align-items: flex-end;
+    gap: calc(2.5px * var(--s));
+    height: calc(14px * var(--s));
+}
+
+.waves i {
+    display: block;
+    width: calc(3px * var(--s));
+    height: calc(14px * var(--s));
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.30);
+    box-shadow: 0 1px calc(3px * var(--s)) rgba(0, 0, 0, 0.45);
+    transform: scaleY(0.36);
+    transform-origin: center bottom;
+    transition: transform var(--base) var(--ease), background-color var(--base) var(--ease);
+}
+
+.voice.range-1 .waves i:nth-child(1) { transform: scaleY(0.5); background: rgba(255, 255, 255, 0.55); }
+.voice.range-2 .waves i:nth-child(1) { transform: scaleY(0.78); background: rgba(255, 255, 255, 0.62); }
+.voice.range-2 .waves i:nth-child(2) { transform: scaleY(0.52); background: rgba(255, 255, 255, 0.62); }
+.voice.range-3 .waves i { background: rgba(255, 255, 255, 0.72); }
+.voice.range-3 .waves i:nth-child(1) { transform: scaleY(1); }
+.voice.range-3 .waves i:nth-child(2) { transform: scaleY(0.8); }
+.voice.range-3 .waves i:nth-child(3) { transform: scaleY(0.6); }
+
+.voice.talking .waves i {
+    background: var(--mint);
+    box-shadow: 0 0 calc(8px * var(--s)) calc(-2px * var(--s)) var(--mint);
+    animation: sound-wave 0.55s ease-in-out infinite;
+}
+
+.voice.talking .waves i:nth-child(2) { animation-delay: 0.11s; }
+.voice.talking .waves i:nth-child(3) { animation-delay: 0.22s; }
+
+/* ==========================================================================
+   Vehicle HUD, above the voice indicator
+   ========================================================================== */
+
+.vehicle {
+    position: fixed;
+    right: calc(var(--edge) + var(--safe-bottom));
+    bottom: calc(var(--safe-bottom) + var(--edge) + var(--bar-h) + calc(10px * var(--s)));
+    display: none;
+    align-items: stretch;
+    gap: calc(14px * var(--s));
+    padding: 0;
+    min-width: calc(278px * var(--s));
+    z-index: 5;
+}
+
+.vehicle.show {
+    display: flex;
+    animation: card-in var(--base) var(--ease);
+}
+
+.speed {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: calc(7px * var(--s));
+}
+
+.speed-main {
+    display: flex;
+    align-items: baseline;
+    gap: calc(5px * var(--s));
+}
+
+/* Gradient ink: no text-shadow, it would paint a grey silhouette */
+.speed-num {
+    min-width: 2.1ch;
+    font-size: calc(40px * var(--s));
+    font-weight: 600;
+    line-height: 0.86;
+    letter-spacing: -0.035em;
+    background: linear-gradient(180deg, #ffffff 0%, #e8f2fb 62%, #a9c6dd 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+    color: transparent;
+}
+
+.speed-unit {
+    font-size: calc(9px * var(--s));
+    font-weight: 600;
+    letter-spacing: 0.18em;
+    color: var(--ink-3);
+}
+
+/* Small speedometer mark: reads as an instrument label, not a big glyph */
+.speed-ico {
+    width: calc(15px * var(--s));
+    height: calc(15px * var(--s));
+    align-self: center;
+    margin-left: calc(3px * var(--s));
+    color: var(--ink-3);
+}
+
+.speed-track {
+    width: calc(104px * var(--s));
+}
+
+#speed-bar-fill {
+    background:
+        linear-gradient(180deg, rgba(255, 255, 255, 0.45), rgba(255, 255, 255, 0.06) 55%, rgba(0, 0, 0, 0.12)),
+        linear-gradient(90deg, var(--accent), var(--mint));
+    box-shadow: 0 0 calc(8px * var(--s)) calc(-2px * var(--s)) var(--accent);
+    transition: transform 0.1s linear;
+}
+
+.vline {
+    width: 1px;
+    align-self: stretch;
+    background: linear-gradient(180deg, transparent, var(--rim), transparent);
+}
+
+.vside {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: calc(8px * var(--s));
+    min-width: calc(92px * var(--s));
+}
+
+.fuel {
+    display: flex;
+    align-items: center;
+    gap: calc(7px * var(--s));
+}
+
+.fuel .ico {
+    width: calc(22px * var(--s));
+    height: calc(22px * var(--s));
+    padding: calc(1px * var(--s));
+    font-size: calc(17px * var(--s));
+    color: var(--ink-2);
+    transition: color var(--base) var(--ease), filter var(--base) var(--ease);
+}
+
+.fuel.low .ico {
+    color: var(--danger);
+    filter: drop-shadow(0 0 calc(4px * var(--s)) var(--danger));
+    animation: soft-pulse 1s ease-in-out infinite;
+}
+
+.fuel-track {
+    flex: 1 1 auto;
+}
+
+#fuel-bar {
+    background:
+        linear-gradient(180deg, rgba(255, 255, 255, 0.42), rgba(255, 255, 255, 0.05) 55%, rgba(0, 0, 0, 0.12)),
+        linear-gradient(90deg, #e8a34e, #f6d888);
+    transition: transform var(--slow) var(--ease-soft), background var(--base) var(--ease);
+}
+
+.fuel.low #fuel-bar {
+    background:
+        linear-gradient(180deg, rgba(255, 255, 255, 0.35), rgba(255, 255, 255, 0.04) 55%, rgba(0, 0, 0, 0.12)),
+        linear-gradient(90deg, #e2565f, var(--danger));
+    box-shadow: 0 0 calc(8px * var(--s)) calc(-2px * var(--s)) var(--danger);
+}
+
+.fuel-num {
+    min-width: 3.4ch;
+    text-align: right;
+    font-size: calc(11px * var(--s));
+    font-weight: 600;
+    color: var(--ink);
+    text-shadow: var(--ink-shadow);
+}
+
+.vicons {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: calc(6px * var(--s));
+}
+
+/* Vehicle state icons: bare glyphs that only light up when relevant */
+.vicons .ico {
+    width: calc(26px * var(--s));
+    height: calc(26px * var(--s));
+    padding: calc(2px * var(--s));
+    font-size: calc(20px * var(--s));
+    color: rgba(255, 255, 255, 0.34);
+    transition: color var(--base) var(--ease), filter var(--base) var(--ease);
+}
+
+#engine-icon.active {
+    color: var(--mint);
+    filter: drop-shadow(0 0 calc(5px * var(--s)) var(--mint));
+}
+
+#seatbelt-icon.active {
+    color: var(--mint);
+    filter: drop-shadow(0 0 calc(5px * var(--s)) var(--mint));
+}
+
+#cruise-icon.active {
+    color: var(--accent);
+    filter: drop-shadow(0 0 calc(5px * var(--s)) var(--accent));
+}
+
+#lights-icon.low-beam {
+    color: var(--amber);
+    filter: drop-shadow(0 0 calc(5px * var(--s)) var(--amber));
+}
+
+#lights-icon.high-beam {
+    color: #9fd0ff;
+    filter: drop-shadow(0 0 calc(6px * var(--s)) #9fd0ff);
+}
+
+/* ==========================================================================
+   Notifications — floating toasts above the character (outside the HUD, so
+   they still show while the HUD is hidden)
+   ========================================================================== */
+
+.notes {
+    position: fixed;
+    left: calc(50% + var(--notify-x, 0) * var(--s) * 1px);
+    top: calc(30% - var(--notify-y, 0) * var(--s) * 1px);
+    transform: translateX(-50%) scale(var(--notify-size, 1));
+    transform-origin: center top;
+    width: calc(440px * var(--s));
+    max-width: calc(100vw - 40px);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: calc(6px * var(--s));
+    pointer-events: none;
+    z-index: 50;
+}
+
+.note {
+    --life: 5000ms;
+    display: flex;
+    align-items: flex-start;
+    gap: calc(9px * var(--s));
+    max-width: 100%;
+    padding: calc(8px * var(--s)) calc(11px * var(--s));
+    background: var(--card-bg);
+    border: 1px solid var(--rim-soft);
+    border-top-color: var(--rim);
+    border-left: calc(2px * var(--s)) solid var(--kind, var(--accent));
+    border-radius: var(--r-sm);
+    box-shadow: var(--depth);
+    animation: note-life var(--life, 5000ms) linear forwards;
+}
+
+.note.info    { --kind: var(--accent); --kind-soft: rgba(124, 198, 255, 0.16); }
+.note.success { --kind: var(--mint);   --kind-soft: rgba(92, 227, 173, 0.16); }
+.note.warning { --kind: var(--gold);   --kind-soft: rgba(243, 207, 136, 0.16); }
+.note.error   { --kind: var(--danger); --kind-soft: rgba(255, 111, 125, 0.16); }
+
+.note-ico {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: calc(24px * var(--s));
+    height: calc(24px * var(--s));
+    flex: none;
+    border-radius: var(--r-xs);
+    background: var(--kind-soft);
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.26),
+        inset 0 -1px 0 rgba(0, 0, 0, 0.26);
+    color: var(--kind);
+}
+
+.note-ico .ico {
+    font-size: calc(14px * var(--s));
+}
+
+.note-body {
+    display: flex;
+    flex-direction: column;
+    gap: calc(1px * var(--s));
+    text-align: start;
+}
+
+.note-title {
+    font-size: calc(11px * var(--s));
+    font-weight: 700;
+    letter-spacing: 0.01em;
+    color: var(--kind);
+    text-shadow: var(--ink-shadow);
+}
+
+.note-text {
+    font-size: calc(13px * var(--s));
+    font-weight: 400;
+    line-height: 1.5;
+    color: var(--ink);
+    text-shadow: var(--ink-shadow);
+}
+
+/* ==========================================================================
+   Motion — opacity / transform / colour only
+   ========================================================================== */
+
+@keyframes chip-in {
+    from { opacity: 0; transform: translateY(calc(5px * var(--s))) scale(0.96); }
+    to   { opacity: 1; transform: none; }
+}
+
+@keyframes card-in {
+    from { opacity: 0; transform: translateY(calc(6px * var(--s))) scale(0.99); }
+    to   { opacity: 1; transform: none; }
+}
+
+@keyframes bump {
+    0%   { transform: scale(1); }
+    35%  { transform: scale(1.05); }
+    100% { transform: scale(1); }
+}
+
+@keyframes soft-pulse {
+    0%, 100% { opacity: 1; }
+    50%      { opacity: 0.45; }
+}
+
+@keyframes sound-wave {
+    0%, 100% { transform: scaleY(0.45); opacity: 0.6; }
+    50%      { transform: scaleY(1); opacity: 1; }
+}
+
+@keyframes armor-break {
+    0%   { opacity: 1; transform: none; }
+    30%  { transform: translateX(calc(-2px * var(--s))); }
+    60%  { opacity: 0.55; transform: translateX(calc(2px * var(--s))); }
+    100% { opacity: 0; transform: translateY(calc(5px * var(--s))); }
+}
+
+@keyframes note-life {
+    0%   { opacity: 0; transform: translateY(calc(8px * var(--s))) scale(0.98); }
+    6%   { opacity: 1; transform: none; }
+    88%  { opacity: 1; transform: none; }
+    100% { opacity: 0; transform: translateY(calc(-10px * var(--s))); }
+}
+
+/* Scoped to the HUD on purpose: a notification's lifetime IS its animation, so
+   shortening it would make every toast vanish instantly on systems with
+   "reduce motion" enabled. */
+@media (prefers-reduced-motion: reduce) {
+    #hud-container,
+    #hud-container * {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+    }
+}

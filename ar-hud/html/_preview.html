@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>ar-hud preview 1920x1080</title>
+<style>
+    html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #2c3138; }
+    #stage {
+        position: absolute; left: 0; top: 0;
+        width: 1920px; height: 1080px;
+        transform-origin: top left;
+        transform: scale(0.47);
+        background:
+            radial-gradient(1200px 600px at 30% 70%, rgba(70, 82, 96, 0.55), transparent 70%),
+            linear-gradient(160deg, #3b424b, #23272d 55%, #1a1d22);
+    }
+    iframe { width: 1920px; height: 1080px; border: 0; display: block; }
+</style>
+</head>
+<body>
+<div id="stage"><iframe id="hud" src="index.html"></iframe></div>
+<script>
+    const frame = document.getElementById('hud');
+    const post = (data) => frame.contentWindow.postMessage(data, '*');
+
+    frame.addEventListener('load', () => {
+        setTimeout(() => {
+            post({ type: 'setLayout', left: 0.0222, width: 0.1704, bottom: 0.0735, height: 0.1903, safeBottom: 0.025, notifyX: 0, notifyY: 0, notifySize: 1, infoX: 0, infoY: 80, lineX: 420, lineY: 80 });
+            post({ type: 'showHUD', show: true });
+            post({ type: 'updateHUD', playerId: 12, health: 87, armor: 45, stamina: 70, hunger: 32, thirst: 18, stress: 45, inWater: false });
+            post({ type: 'updateVehicle', inVehicle: true, speed: 128, fuel: 76, engineOn: true, lights: 1, seatbelt: false, cruiseControl: false });
+            post({ type: 'setInfo', id: '12', ref: '345', time: '21:34', ts: '1764383640', world: 3 });
+            post({ type: 'setVoiceRange', range: 2 });
+            post({ type: 'setTalking', talking: true });
+            post({ type: 'seatbelt', level: 1 });
+            post({ type: 'notify', description: 'کار با موفقیت انجام شد.', kind: 'success', duration: 6000 });
+        }, 350);
+    });
+</script>
+</body>
+</html>

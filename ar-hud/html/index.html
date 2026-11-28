@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="fa">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <!-- No color-scheme here on purpose: in FiveM's CEF a dark color-scheme
+         paints an opaque dark viewport, which covers the game behind the NUI.
+         The HUD paints its own colours in hud.css over the transparent page. -->
+    <title>ar-hud</title>
+    <link rel="preload" href="fonts/inter-var.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="preload" href="fonts/lahzeh-500.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="preload" href="fonts/lahzeh-700.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="stylesheet" href="css/hud.css">
+</head>
+<body>
+
+    <!-- Icon sprite. The symbols below are the self-contained fallback (24x24
+         stroke glyphs). At boot hud.js streams the Phosphor Duotone files from
+         icons/ into these same symbols, so the HUD shows the duotone set with
+         the palette colours (currentColor) while a missing or unreadable file
+         still leaves a valid icon in place instead of an empty box. -->
+    <svg class="sprite" aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg">
+        <symbol id="i-heart" viewBox="0 0 24 24"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></symbol>
+        <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></symbol>
+        <symbol id="i-food" viewBox="0 0 24 24"><path d="M3 2v7a3 3 0 0 0 6 0V2"/><path d="M6 2v20"/><path d="M21 15V2a5 5 0 0 0-5 5v6a2 2 0 0 0 2 2h3z"/></symbol>
+        <symbol id="i-water" viewBox="0 0 24 24"><path d="M12 2.7c0 0 6 6.3 6 10.3a6 6 0 0 1-12 0c0-4 6-10.3 6-10.3z"/></symbol>
+        <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 2 4 14h6l-1 8 9-12h-6l1-8z"/></symbol>
+        <symbol id="i-breath" viewBox="0 0 24 24"><path d="M3 8h9a3 3 0 1 0-3-3"/><path d="M3 12h13a3 3 0 1 1-3 3"/><path d="M3 16h5"/></symbol>
+        <symbol id="i-stress" viewBox="0 0 24 24"><path d="M3 12h4l3-7 4 14 3-7h4"/></symbol>
+        <symbol id="i-seatbelt" viewBox="0 0 24 24"><circle cx="12" cy="4.5" r="2"/><path d="M6 21v-4a6 6 0 0 1 12 0v4"/><path d="M5 10l14 7"/></symbol>
+        <symbol id="i-mic" viewBox="0 0 24 24"><path d="M12 2a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M5 10v1a7 7 0 0 0 14 0v-1"/><path d="M12 18v4"/><path d="M8 22h8"/></symbol>
+        <symbol id="i-fuel" viewBox="0 0 24 24"><path d="M4 3h9v18H4z"/><path d="M13 8h3l3 3v7a2 2 0 0 1-4 0v-4h-2"/><path d="M7 7h3"/></symbol>
+        <symbol id="i-light" viewBox="0 0 24 24"><path d="M9 18h6"/><path d="M10 22h4"/><path d="M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z"/></symbol>
+        <symbol id="i-engine" viewBox="0 0 24 24"><path d="M12 2v10"/><path d="M6.3 5.3a8 8 0 1 0 11.4 0"/></symbol>
+        <symbol id="i-cruise" viewBox="0 0 24 24"><path d="M5.6 18.4a9 9 0 1 1 12.8 0"/><path d="M12 14l4-4"/><circle cx="12" cy="14" r="1.2" fill="currentColor" stroke="none"/></symbol>
+        <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 8h.01"/></symbol>
+        <symbol id="i-success" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.5 2.5L16 9.5"/></symbol>
+        <symbol id="i-warning" viewBox="0 0 24 24"><path d="M12 3 2.5 20h19L12 3z"/><path d="M12 9v5"/><path d="M12 17h.01"/></symbol>
+        <symbol id="i-error" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9 9l6 6"/><path d="M15 9l-6 6"/></symbol>
+        <symbol id="i-check" viewBox="0 0 24 24"><path d="M4 12.5l5 5L20 6.5"/></symbol>
+        <symbol id="i-speed" viewBox="0 0 24 24"><path d="M4.5 17.5a8 8 0 1 1 15 0"/><path d="M12 14.5l3.6-3.6"/><circle cx="12" cy="14.5" r="1.2" fill="currentColor" stroke="none"/></symbol>
+    </svg>
+
+    <!-- Notifications live outside the HUD so they still show with /cinematic. -->
+    <div class="notes" id="notes" aria-live="polite"></div>
+
+    <div id="hud-container">
+
+        <!-- Status cluster, anchored to the native minimap rectangle -->
+        <section class="vitals" aria-label="وضعیت بازیکن">
+            <div class="needs" id="needs">
+                <div class="need hoverable" id="moodle-hunger" data-name="hunger">
+                    <svg class="need-ico" aria-hidden="true"><use href="#i-food"></use></svg>
+                    <span class="need-val">100</span>
+                    <span class="need-bar"><i></i></span>
+                    <div class="tip" dir="rtl"><b></b><span></span></div>
+                </div>
+                <div class="need hoverable" id="moodle-thirst" data-name="thirst">
+                    <svg class="need-ico" aria-hidden="true"><use href="#i-water"></use></svg>
+                    <span class="need-val">100</span>
+                    <span class="need-bar"><i></i></span>
+                    <div class="tip" dir="rtl"><b></b><span></span></div>
+                </div>
+                <div class="need hoverable" id="moodle-stamina" data-name="stamina">
+                    <svg class="need-ico" aria-hidden="true"><use href="#i-bolt"></use></svg>
+                    <span class="need-val">100</span>
+                    <span class="need-bar"><i></i></span>
+                    <div class="tip" dir="rtl"><b></b><span></span></div>
+                </div>
+                <div class="need hoverable" id="moodle-oxygen" data-name="oxygen">
+                    <svg class="need-ico" aria-hidden="true"><use href="#i-breath"></use></svg>
+                    <span class="need-val">100</span>
+                    <span class="need-bar"><i></i></span>
+                    <div class="tip" dir="rtl"><b></b><span></span></div>
+                </div>
+                <div class="need hoverable" id="moodle-stress" data-name="stress">
+                    <svg class="need-ico" aria-hidden="true"><use href="#i-stress"></use></svg>
+                    <span class="need-val">100</span>
+                    <span class="need-bar"><i></i></span>
+                    <div class="tip" dir="rtl"><b></b><span></span></div>
+                </div>
+                <div class="need need-icon hoverable" id="moodle-seatbelt" data-name="seatbelt">
+                    <svg class="need-ico" aria-hidden="true"><use href="#i-seatbelt"></use></svg>
+                    <div class="tip" dir="rtl"><b></b><span></span></div>
+                </div>
+            </div>
+
+            <div class="stats">
+                <div class="stat hoverable" id="moodle-health" data-name="health">
+                    <span class="stat-ico"><svg class="ico" aria-hidden="true"><use href="#i-heart"></use></svg></span>
+                    <span class="stat-bar">
+                        <span class="seg"><i class="stat-fill" id="health-fill"></i></span>
+                        <span class="stat-core"></span>
+                    </span>
+                    <span class="stat-val" id="health-value">100</span>
+                    <div class="tip" dir="rtl"><b></b><span></span></div>
+                </div>
+                <div class="stat hoverable zero" id="moodle-armor" data-name="armor">
+                    <span class="stat-ico"><svg class="ico" aria-hidden="true"><use href="#i-shield"></use></svg></span>
+                    <span class="stat-bar">
+                        <span class="seg"><i class="stat-fill" id="armor-fill"></i></span>
+                        <span class="stat-core"></span>
+                    </span>
+                    <span class="stat-val" id="armor-value">0</span>
+                    <div class="tip" dir="rtl"><b></b><span></span></div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Street label line: time | unix | ref | world | ID -->
+        <div class="sun-info" id="sun-info">
+            <span class="si-k">Time</span><span class="si-v si-accent" id="si-time"></span>
+            <span class="si-sep"></span><span class="si-v" id="si-ts"></span>
+            <span class="si-sep"></span><span class="si-v" id="si-ref"></span>
+            <span class="si-sep"></span><span class="si-v">W<span id="si-world">0</span></span>
+            <span class="si-sep"></span><span class="si-k">ID</span><span class="si-v si-id" id="si-id"></span>
+            <span class="si-star">*</span>
+        </div>
+
+        <!-- Voice range + talking -->
+        <div class="voice" id="voice-indicator">
+            <svg class="ico" aria-hidden="true"><use href="#i-mic"></use></svg>
+            <span class="waves">
+                <i></i><i></i><i></i>
+            </span>
+        </div>
+
+        <!-- Speed, fuel and vehicle state -->
+        <div class="vehicle" id="vehicle-hud">
+            <div class="speed">
+                <div class="speed-main">
+                    <span class="speed-num" id="speed-value">0</span>
+                    <span class="speed-unit">KM/H</span>
+                    <svg class="ico speed-ico" aria-hidden="true"><use href="#i-speed"></use></svg>
+                </div>
+                <div class="track speed-track"><i id="speed-bar-fill"></i></div>
+            </div>
+
+            <span class="vline"></span>
+
+            <div class="vside">
+                <div class="fuel">
+                    <svg class="ico" id="fuel-icon" aria-hidden="true"><use href="#i-fuel"></use></svg>
+                    <span class="track fuel-track"><i id="fuel-bar"></i></span>
+                    <span class="fuel-num" id="fuel-percentage">100%</span>
+                </div>
+                <div class="vicons">
+                    <svg class="ico" id="lights-icon" aria-hidden="true"><use href="#i-light"></use></svg>
+                    <svg class="ico" id="engine-icon" aria-hidden="true"><use href="#i-engine"></use></svg>
+                    <svg class="ico" id="seatbelt-icon" aria-hidden="true"><use href="#i-seatbelt"></use></svg>
+                    <svg class="ico" id="cruise-icon" aria-hidden="true"><use href="#i-cruise"></use></svg>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="js/hud.js"></script>
+</body>
+</html>
